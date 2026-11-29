@@ -1,7 +1,8 @@
 """
-Attack Simulation Module for Watermark & Steganography Robustness Evaluation.
+Channel Distortion & Attack Simulation Module for GhostShare Integrity Evaluation.
 
-Implements realistic channel distortions:
+Simulates channel modifications to verify OPSEC sensitivity (e.g., lossy JPEG
+compression, noise, cropping, and filtering):
 1. Lossy JPEG compression (various quality factors)
 2. Additive White Gaussian Noise (AWGN)
 3. Salt & Pepper impulse noise

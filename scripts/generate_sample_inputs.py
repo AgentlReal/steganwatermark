@@ -2,8 +2,7 @@
 Script to initialize or reset sample input files in the 'input/' folder.
 Sets up:
 - 1 Cover image (input/cover.png)
-- 1 Watermark photo (input/watermark.png)
-- 10 Progressive photo payloads with sizes from ~100 B to ~30 KB (input/payloads/)
+- 10 Progressive photo payloads with sizes from ~100 B to ~32 KB (input/payloads/)
 """
 
 import os
@@ -19,45 +18,34 @@ def generate_inputs(base_dir: str = "."):
     os.makedirs(payloads_dir, exist_ok=True)
 
     print("=" * 70)
-    print("      INITIALIZING SAMPLE INPUTS IN 'input/'")
+    print("      INITIALIZING GHOSTSHARE SAMPLE INPUTS IN 'input/'")
     print("=" * 70)
 
-    # 1. Setup Cover Image (input/cover.png)
+    # 1. Setup Cover Image (input/cover.png at 1024x1024 to match app.py preset)
     cover_target = os.path.join(input_dir, "cover.png")
     source_cover = os.path.join(base_dir, "data/covers/lena.png")
     if os.path.exists(source_cover):
-        shutil.copyfile(source_cover, cover_target)
+        cover_im = Image.open(source_cover).convert("RGB")
+        if cover_im.size != (1024, 1024):
+            cover_im = cover_im.resize((1024, 1024), Image.Resampling.LANCZOS)
+        cover_im.save(cover_target)
     else:
-        arr = np.random.randint(60, 200, (512, 512, 3), dtype=np.uint8)
+        arr = np.random.randint(60, 200, (1024, 1024, 3), dtype=np.uint8)
         Image.fromarray(arr).save(cover_target)
-    print(f"[+] Cover Image setup:     {cover_target}")
+    print(f"[+] Cover Image setup:     {cover_target} (1024x1024)")
 
-    # 2. Setup Watermark Photo (input/watermark.png)
-    wm_target = os.path.join(input_dir, "watermark.png")
-    source_wm = os.path.join(base_dir, "data/watermarks/copyright_64.png")
-    if os.path.exists(source_wm):
-        shutil.copyfile(source_wm, wm_target)
-    else:
-        wm_im = Image.new("L", (64, 64), color=0)
-        draw = ImageDraw.Draw(wm_im)
-        draw.ellipse([4, 4, 59, 59], outline=255, width=4)
-        draw.arc([16, 16, 47, 47], start=45, end=315, fill=255, width=5)
-        wm_im.save(wm_target)
-    print(f"[+] Watermark Photo setup: {wm_target}")
-
-    # 3. Setup 10 Progressive Photo Payloads with clean progressive sizes:
-    # JPEG/PNG combinations spanning ~100 B to ~30 KB
+    # 2. Setup 10 Progressive Photo Payloads spanning ~100 B to ~32 KB
     specs = [
-        ("photo_payload_01_micro.png", 8, 8, "solid"),          # ~100 B
-        ("photo_payload_02_tiny.jpg", 16, 16, "texture"),       # ~800 B
-        ("photo_payload_03_badge.png", 24, 24, "texture"),      # ~1.8 KB
-        ("photo_payload_04_icon.png", 32, 32, "texture"),       # ~3.2 KB
-        ("photo_payload_05_stamp.png", 42, 42, "texture"),      # ~5.4 KB
-        ("photo_payload_06_avatar.png", 52, 52, "texture"),     # ~8.2 KB
-        ("photo_payload_07_emblem.png", 64, 64, "texture"),     # ~12.4 KB
-        ("photo_payload_08_seal.png", 78, 78, "texture"),       # ~18.3 KB
-        ("photo_payload_09_thumbnail.png", 92, 92, "texture"),  # ~25.5 KB
-        ("photo_payload_10_large_photo.png", 104, 104, "texture"), # ~32.5 KB
+        ("photo_payload_01_micro.png", 8, 8, "solid"),
+        ("photo_payload_02_tiny.jpg", 16, 16, "texture"),
+        ("photo_payload_03_badge.png", 24, 24, "texture"),
+        ("photo_payload_04_icon.png", 32, 32, "texture"),
+        ("photo_payload_05_stamp.png", 42, 42, "texture"),
+        ("photo_payload_06_avatar.png", 52, 52, "texture"),
+        ("photo_payload_07_emblem.png", 64, 64, "texture"),
+        ("photo_payload_08_seal.png", 78, 78, "texture"),
+        ("photo_payload_09_thumbnail.png", 92, 92, "texture"),
+        ("photo_payload_10_large_photo.png", 104, 104, "texture"),
     ]
 
     print("\n--> Generating 10 Progressive Photo Payloads:")

@@ -71,11 +71,10 @@ steganwatermark/
 │   ├── deniable.py                      # Collision-free PRNG coordinate partitioning
 │   ├── vault.py                         # High-level GhostShare Vault orchestrator
 │   ├── crypto.py                        # AES-256-GCM + PBKDF2-HMAC-SHA256
-│   ├── steganography.py                 # PRNG-LSB Matching (±1 embedding)
 │   ├── anti_steganalysis.py             # Chi-Square PoV & Forensic audit suite
-│   ├── watermark.py                     # DWT-SVD Frequency Engine
-│   ├── pipeline.py                      # Dual-Domain Pipeline Orchestrator
-│   └── metrics.py                       # PSNR, SSIM, MSE, NC, BER
+│   ├── steganalysis.py                  # Chi-Square PoV detector
+│   ├── attacks.py                       # Simulasi distorsi kanal untuk uji integritas
+│   └── metrics.py                       # PSNR, SSIM, MSE, SNR, BER
 │
 ├── static/                              # ASET VISUAL & IDENTITAS BRAND
 │   ├── icon.png                         # Master emblem resolusi tinggi (1024x1024)
@@ -87,10 +86,13 @@ steganwatermark/
 │
 ├── tests/
 │   ├── test_ghostshare.py               # Unit tests untuk GhostShare (7 tests)
-│   ├── test_core.py                     # Unit tests untuk core engine (11 tests)
+│   ├── test_core.py                     # Unit tests untuk core engine (8 tests)
 │   └── test_web_api.py                  # Integration tests untuk REST & ASGI Web API (4 tests)
 │
 ├── ghostshare_cli.py                    # Production CLI interface
+├── extract.py                           # Standalone GhostShare extraction CLI
+├── benchmark.py                         # Benchmark performa & keamanan GhostShare
+├── run_evaluation.py                    # Evaluasi metrik & generator plot GhostShare
 ├── app.py                               # Production Starlette ASGI Web Vault application
 ├── Dockerfile                           # Production container definition
 ├── docker-compose.yml                   # Container orchestration
@@ -393,7 +395,7 @@ docker run -d -p 8501:8501 --name ghostshare ghostshare-vault:latest
 
 ## 🧪 Menjalankan Pengujian Otomatis (Unit Tests)
 
-Proyek ini dilengkapi dengan 22 pengujian otomatis menyeluruh mencakup kriptografi, mitigasi serangan citra (JPEG compression, noise, blur), isolasi partisi ganda, hingga integrasi Web API:
+Proyek ini dilengkapi dengan 19 pengujian otomatis menyeluruh mencakup kriptografi, ketahanan autentikasi terhadap distorsi citra (JPEG compression, noise, blur), isolasi partisi ganda, hingga integrasi Web API:
 
 ```bash
 # Jalankan seluruh test suite:
@@ -402,6 +404,6 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 Hasil verifikasi:
 ```text
-Ran 22 tests in ~2.0s
+Ran 19 tests in ~0.6s
 OK
 ```

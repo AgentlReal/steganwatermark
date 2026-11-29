@@ -1,12 +1,10 @@
 """
-Evaluation Metrics Module for Steganography and Watermarking.
+Evaluation Metrics Module for GhostShare Steganography & Cryptography.
 
-Implements standard academic benchmarking metrics:
+Implements image quality and steganography fidelity metrics:
 - Image Quality: PSNR, SSIM, MSE, SNR
-- Watermark Fidelity: NC (Normalized Cross-Correlation), BCR (Bit Correct Rate)
-- Steganography Fidelity: BER (Bit Error Rate), Character Accuracy
+- Steganography Fidelity: BER (Bit Error Rate)
 - Carrier Capacity: Bits per Pixel (bpp), Payload bytes
-- Interference Metrics: Delta PSNR, Delta NC
 """
 
 from typing import Tuple, List, Union, Optional
@@ -98,28 +96,6 @@ def calculate_ssim(
     ssim_map = numerator / denominator
 
     return float(np.mean(ssim_map))
-
-
-def calculate_nc(watermark_orig: np.ndarray, watermark_ext: np.ndarray) -> float:
-    """
-    Normalized Cross-Correlation (NC) between original and extracted watermark.
-    Value ranges from -1.0 to 1.0; 1.0 represents perfect correlation.
-    """
-    w1 = watermark_orig.astype(np.float64).flatten()
-    w2 = watermark_ext.astype(np.float64).flatten()
-
-    if len(w1) != len(w2):
-        raise ValueError(f"Watermark size mismatch: {len(w1)} vs {len(w2)}")
-
-    norm_w1 = np.linalg.norm(w1)
-    norm_w2 = np.linalg.norm(w2)
-
-    if norm_w1 == 0.0 or norm_w2 == 0.0:
-        return 1.0 if np.array_equal(w1, w2) else 0.0
-
-    dot_prod = np.dot(w1, w2)
-    nc = dot_prod / (norm_w1 * norm_w2)
-    return float(np.clip(nc, -1.0, 1.0))
 
 
 def calculate_ber(bits_orig: Union[List[int], np.ndarray, bytes], bits_ext: Union[List[int], np.ndarray, bytes]) -> float:

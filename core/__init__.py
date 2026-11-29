@@ -1,7 +1,8 @@
 """
-Steganography + Watermarking Integrated System
-Dual-domain information hiding pipeline for digital images.
+GhostShare Core Engine
+Deniable Covert Data Vault combining PRNG-LSB Matching steganography,
+AES-256-GCM cryptography, and anti-steganalysis auditing.
 """
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"
 

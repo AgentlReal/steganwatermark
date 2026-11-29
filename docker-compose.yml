@@ -10,11 +10,11 @@ services:
     ports:
       - "8501:8501"
     environment:
-      - STREAMLIT_SERVER_MAX_UPLOAD_SIZE=50
+      - PORT=8501
     volumes:
       - ./output:/app/output
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:8501/_stcore/health"]
+      test: ["CMD", "curl", "--fail", "http://localhost:8501/health"]
       interval: 30s
       timeout: 5s
       retries: 3
