@@ -42,6 +42,7 @@ from core.attacks import (
     attack_median_filter,
     attack_salt_pepper,
 )
+from core.crypto import PBKDF2_ITERATIONS, derive_key
 from core.metrics import calculate_psnr, calculate_snr, calculate_ssim
 from core.vault import GhostVault, GhostVaultError
 
@@ -134,6 +135,7 @@ def _evaluate_payloads(
     last_bytes = b""
     last_name = ""
     total_elements = cover_np.shape[0] * cover_np.shape[1] * cover_np.shape[2]
+    max_single_bytes = max(1, vault.get_capacity_info(cover_np.shape)["single_payload_max_bytes"])
 
     for idx, p_path in enumerate(payload_files, start=1):
         filename = os.path.basename(p_path)
@@ -143,6 +145,7 @@ def _evaluate_payloads(
         payload_bytes = len(payload_data)
         payload_bits = payload_bytes * 8
         bpp = payload_bits / total_elements
+        cap_usage_pct = (payload_bytes / max_single_bytes) * 100.0
 
         tracemalloc.start()
         t0 = time.perf_counter()
@@ -173,6 +176,7 @@ def _evaluate_payloads(
             "Size_Bytes": payload_bytes,
             "Size_Bits": payload_bits,
             "Capacity_bpp": round(bpp, 5),
+            "Capacity_Usage_%": round(cap_usage_pct, 2),
             "PSNR_dB": round(audit["psnr_db"], 2),
             "SSIM": round(audit["ssim"], 6),
             "MSE": round(audit["mse"], 4),
@@ -272,6 +276,85 @@ def _evaluate_channel_integrity(
         print(f"  * {att_name:<30} | PSNR: {att_psnr:>5.2f} dB | SSIM: {att_ssim:>6.4f} | Status: {status}")
 
     return attack_rows
+
+
+def _evaluate_bruteforce_resistance(
+    vault: GhostVault,
+    carrier_np: np.ndarray,
+    num_guesses: int = 10,
+) -> Tuple[List[Dict], Dict[str, float]]:
+    """
+    Measures resistance against online/offline passphrase brute-force attacks:
+    1. Verifies rejection of wrong passphrases via GhostVault.unpack().
+    2. Measures PBKDF2-HMAC-SHA256 (100,000 iterations) throughput and projects keyspace effort.
+    """
+    wrong_passwords = [f"WrongGuess_{i:02d}!" for i in range(1, num_guesses + 1)]
+    rejected_count = 0
+
+    t0 = time.perf_counter()
+    for guess in wrong_passwords:
+        try:
+            vault.unpack(carrier_np, guess)
+        except GhostVaultError:
+            rejected_count += 1
+    unpack_elapsed_s = time.perf_counter() - t0
+
+    # Measure raw PBKDF2 KDF cost (100,000 iterations per candidate)
+    salt = b"\x00" * 16
+    t1 = time.perf_counter()
+    for guess in wrong_passwords:
+        derive_key(guess, salt)
+    kdf_elapsed_s = time.perf_counter() - t1
+
+    avg_unpack_ms = (unpack_elapsed_s / num_guesses) * 1000.0
+    avg_kdf_ms = (kdf_elapsed_s / num_guesses) * 1000.0
+    kdf_rate_per_sec = num_guesses / kdf_elapsed_s if kdf_elapsed_s > 0 else 0.0
+
+    def _format_duration(seconds: float) -> str:
+        if seconds < 60:
+            return f"{seconds:.1f} sec"
+        if seconds < 3600:
+            return f"{seconds / 60:.1f} min"
+        if seconds < 86400:
+            return f"{seconds / 3600:.1f} hours"
+        days = seconds / 86400
+        if days < 365.25:
+            return f"{days:.1f} days"
+        years = days / 365.25
+        return f"{years:.2e} years" if years > 1e6 else f"{years:,.1f} years"
+
+    keyspaces = [
+        ("6-char lowercase (26^6)", 26 ** 6),
+        ("8-char alphanumeric (62^8)", 62 ** 8),
+        ("12-char mixed ASCII (94^12)", 94 ** 12),
+    ]
+
+    rows = []
+    for label, space in keyspaces:
+        # Average brute-force search checks half the keyspace
+        est_seconds = (0.5 * space) / kdf_rate_per_sec if kdf_rate_per_sec > 0 else float("inf")
+        rows.append({
+            "Keyspace_Profile": label,
+            "Total_Combinations": f"{space:.2e}",
+            "KDF_Iterations": PBKDF2_ITERATIONS,
+            "KDF_Rate_Guesses_per_Sec": round(kdf_rate_per_sec, 2),
+            "Avg_Unpack_Reject_ms": round(avg_unpack_ms, 2),
+            "Est_50pct_Search_Time_SingleCore": _format_duration(est_seconds),
+        })
+
+    stats = {
+        "tested_wrong_guesses": num_guesses,
+        "rejected_count": rejected_count,
+        "avg_unpack_reject_ms": round(avg_unpack_ms, 2),
+        "avg_kdf_ms": round(avg_kdf_ms, 2),
+        "kdf_rate_per_sec": round(kdf_rate_per_sec, 2),
+    }
+    print(
+        f"  * Tested {num_guesses} wrong passphrases -> Rejected: {rejected_count}/{num_guesses} "
+        f"| Avg Unpack Reject: {stats['avg_unpack_reject_ms']:.2f} ms "
+        f"| PBKDF2 Rate: {stats['kdf_rate_per_sec']:.2f} guesses/sec"
+    )
+    return rows, stats
 
 
 def _generate_plots(
@@ -399,46 +482,73 @@ def run_benchmark() -> None:
     print(f"[*] Metric Results    : {args.metrics_dir}/")
 
     vault = GhostVault()
+    cap_info = vault.get_capacity_info(cover_np.shape)
+    print(
+        f"[*] Max Usable Capacity: Single = {cap_info['single_payload_max_bytes']:,} B "
+        f"({cap_info['single_payload_max_bytes'] / 1024:.1f} KB) | "
+        f"Dual = {cap_info['dual_payload_max_bytes_each']:,} B each "
+        f"({cap_info['dual_payload_max_bytes_each'] / 1024:.1f} KB)"
+    )
 
-    print("\n--> [1/3] Running Payload Packing, Unpacking & Forensic Audit...")
+    print("\n--> [1/4] Running Payload Packing, Unpacking & Forensic Audit...")
     benchmark_rows, last_carrier, last_dual, last_bytes, last_name = _evaluate_payloads(
         vault, cover_np, payload_files, args.passphrase, args.decoy_passphrase, args.output_dir
     )
 
-    print("\n--> [2/3] Running Channel Integrity Evaluations (Lossless vs Lossy Distortions)...")
+    print("\n--> [2/4] Running Channel Integrity Evaluations (Lossless vs Lossy Distortions)...")
     attack_rows = _evaluate_channel_integrity(
         vault, cover_np, last_carrier, last_bytes, last_name, args.passphrase
     )
 
-    print("\n--> [3/3] Exporting Tables (CSV/Markdown) and Plots (.png)...")
+    print("\n--> [3/4] Running Brute-Force & PBKDF2 Key-Derivation Security Benchmark...")
+    bf_rows, bf_stats = _evaluate_bruteforce_resistance(vault, last_carrier, num_guesses=10)
+
+    print("\n--> [4/4] Exporting Tables (CSV/Markdown) and Plots (.png)...")
     df_bench = pd.DataFrame(benchmark_rows)
     df_att = pd.DataFrame(attack_rows)
+    df_bf = pd.DataFrame(bf_rows)
 
     df_bench.to_csv(os.path.join(args.metrics_dir, "benchmark_metrics.csv"), index=False)
     df_att.to_csv(os.path.join(args.metrics_dir, "channel_integrity_attacks.csv"), index=False)
+    df_bf.to_csv(os.path.join(args.metrics_dir, "security_bruteforce.csv"), index=False)
 
     report_md_path = os.path.join(args.metrics_dir, "summary_report.md")
     with open(report_md_path, "w", encoding="utf-8") as f:
         f.write("# 📊 Laporan Evaluasi GhostShare (Steganografi + Kriptografi)\n\n")
         f.write(f"- **Cover Photo**: `{cover_path}` ({cover_np.shape[1]}x{cover_np.shape[0]})\n")
         f.write(f"- **Jumlah Payload**: {len(payload_files)} file\n")
+        f.write(
+            f"- **Kapasitas Maksimum Media**: Single Mode = `{cap_info['single_payload_max_bytes']:,}` bytes "
+            f"(`{cap_info['single_payload_max_bytes'] / 1024:.1f} KB`) | "
+            f"Dual Deniable Mode = `{cap_info['dual_payload_max_bytes_each']:,}` bytes/slot "
+            f"(`{cap_info['dual_payload_max_bytes_each'] / 1024:.1f} KB`)\n"
+        )
         f.write("- **Arsitektur**: PRNG-LSB Matching (±1) + AES-256-GCM + Ghost Envelope + Plausible Deniability\n\n")
         f.write("## 1. Tabel Evaluasi Payload\n\n")
         f.write(df_bench.to_markdown(index=False))
         f.write("\n\n## 2. Tabel Integritas Kanal (Lossless vs Distorsi Lossy)\n\n")
         f.write(df_att.to_markdown(index=False))
+        f.write("\n\n## 3. Uji Keamanan Brute-Force & Biaya KDF (PBKDF2-HMAC-SHA256 100.000 Iterasi)\n\n")
+        f.write(
+            f"- **Penolakan Sandi Salah (`GhostVault.unpack`)**: `{bf_stats['rejected_count']}/{bf_stats['tested_wrong_guesses']}` ditolak "
+            f"(rata-rata `{bf_stats['avg_unpack_reject_ms']:.2f} ms/percobaan`)\n"
+        )
+        f.write(f"- **Throughput KDF Single-Core**: `{bf_stats['kdf_rate_per_sec']:.2f}` tebakan/detik (`{bf_stats['avg_kdf_ms']:.2f} ms/tebakan`)\n\n")
+        f.write(df_bf.to_markdown(index=False))
         f.write("\n")
 
     _generate_plots(df_bench, cover_np, last_carrier, last_dual, args.metrics_dir)
 
     summary_cols = [
-        "No", "Payload_File", "Size_Bytes", "PSNR_dB", "SSIM",
+        "No", "Payload_File", "Size_Bytes", "Capacity_Usage_%", "PSNR_dB", "SSIM",
         "Chi2_p_value", "Stealth_Score_%", "Verified", "Total_Time_ms",
     ]
     print("\n--> Benchmark Summary:")
     print(tabulate(df_bench[summary_cols], headers="keys", tablefmt="fancy_grid", showindex=False))
     print("\n--> Channel Integrity Summary:")
     print(tabulate(df_att, headers="keys", tablefmt="fancy_grid", showindex=False))
+    print("\n--> Brute-Force Resistance Summary:")
+    print(tabulate(df_bf, headers="keys", tablefmt="fancy_grid", showindex=False))
     print(f"\n[+] Done! Carriers saved in '{args.output_dir}/' and reports/plots in '{args.metrics_dir}/'.")
 
 
