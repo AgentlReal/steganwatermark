@@ -90,9 +90,7 @@ steganwatermark/
 │   └── test_web_api.py                  # Integration tests untuk REST & ASGI Web API (4 tests)
 │
 ├── ghostshare_cli.py                    # Production CLI interface
-├── extract.py                           # Standalone GhostShare extraction CLI
-├── benchmark.py                         # Benchmark performa & keamanan GhostShare
-├── run_evaluation.py                    # Evaluasi metrik & generator plot GhostShare
+├── benchmark.py                         # Unified benchmark & metric evaluation suite
 ├── app.py                               # Production Starlette ASGI Web Vault application
 ├── Dockerfile                           # Production container definition
 ├── docker-compose.yml                   # Container orchestration
